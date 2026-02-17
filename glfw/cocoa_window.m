@@ -646,6 +646,7 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowDidMove:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidMove\n");
     if (window->context.client != GLFW_NO_API)
         [window->context.nsgl.object update];
 
@@ -660,12 +661,14 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowDidChangeOcclusionState:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidChangeOcclusionState\n");
     _glfwInputWindowOcclusion(window, !([window->ns.object occlusionState] & NSWindowOcclusionStateVisible));
 }
 
 - (void)windowDidMiniaturize:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidMiniaturize\n");
     if (window->monitor)
         releaseMonitor(window);
 
@@ -675,6 +678,7 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowDidDeminiaturize:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidDeminiaturize\n");
     if (window->monitor)
         acquireMonitor(window);
 
@@ -684,6 +688,7 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowDidBecomeKey:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidBecomeKey\n");
     if (_glfw.ns.disabledCursorWindow == window)
         _glfwCenterCursorInContentArea(window);
 
@@ -704,6 +709,7 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowDidResignKey:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidResignKey\n");
     if (window->monitor && window->autoIconify)
         _glfwPlatformIconifyWindow(window);
     showCursor(window);
@@ -722,6 +728,7 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowDidChangeScreen:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidChangeScreen\n");
     if (window->ns.renderFrameRequested && window->ns.renderFrameCallback) {
         // Ensure that if the window changed its monitor, CVDisplayLink
         // is running for the new monitor
@@ -738,12 +745,14 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowWillEnterFullScreen:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowWillEnterFullScreen\n");
     if (window) window->ns.in_fullscreen_transition = true;
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidEnterFullScreen\n");
     if (window) window->ns.in_fullscreen_transition = false;
     [self performSelector:@selector(request_delayed_cursor_update:) withObject:nil afterDelay:0.3];
 }
@@ -751,12 +760,14 @@ static const NSRange kEmptyRange = { NSNotFound, 0 };
 - (void)windowWillExitFullScreen:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowWillExitFullScreen\n");
     if (window) window->ns.in_fullscreen_transition = true;
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification
 {
     (void)notification;
+    fprintf(stderr, "[CB cocoa] windowDidExitFullScreen\n");
     if (window) window->ns.in_fullscreen_transition = false;
     [self performSelector:@selector(request_delayed_cursor_update:) withObject:nil afterDelay:0.3];
 }
@@ -1071,6 +1082,7 @@ cleanup_all_ns_pending_drag_source_data(_GLFWwindow* window) {
 
 - (void) viewWillStartLiveResize
 {
+    fprintf(stderr, "[CB cocoa] viewWillStartLiveResize\n");
     if (!window) return;
     window->ns.live_resize_in_progress = true;
     _glfwInputLiveResize(window, true);
@@ -1078,6 +1090,7 @@ cleanup_all_ns_pending_drag_source_data(_GLFWwindow* window) {
 
 - (void)viewDidEndLiveResize
 {
+    fprintf(stderr, "[CB cocoa] viewDidEndLiveResize\n");
     if (!window) return;
     window->ns.live_resize_in_progress = false;
     _glfwInputLiveResize(window, false);
@@ -1090,6 +1103,7 @@ cleanup_all_ns_pending_drag_source_data(_GLFWwindow* window) {
 
 - (void)updateLayer
 {
+    fprintf(stderr, "[CB cocoa] updateLayer\n");
     if (!window) return;
     if (window->context.client != GLFW_NO_API) {
         @try {
@@ -1233,6 +1247,7 @@ cleanup_all_ns_pending_drag_source_data(_GLFWwindow* window) {
 
 - (void)viewDidChangeBackingProperties
 {
+    fprintf(stderr, "[CB cocoa] viewDidChangeBackingProperties\n");
     if (!window) return;
     const NSRect contentRect = get_window_size_without_border_in_logical_pixels(window);
     const NSRect fbRect = [window->ns.view convertRectToBacking:contentRect];
@@ -1262,6 +1277,7 @@ cleanup_all_ns_pending_drag_source_data(_GLFWwindow* window) {
 - (void)drawRect:(NSRect)rect
 {
     (void)rect;
+    fprintf(stderr, "[CB cocoa] drawRect\n");
     if (!window) return;
     _glfwInputWindowDamage(window);
 }
@@ -3816,6 +3832,57 @@ GLFWAPI GLFWcocoatogglefullscreenfun glfwSetCocoaToggleFullscreenIntercept(GLFWw
 
 GLFWAPI void glfwCocoaRequestRenderFrame(GLFWwindow *w, GLFWcocoarenderframefun callback) {
     requestRenderFrame((_GLFWwindow*)w, callback);
+}
+
+GLFWAPI bool glfwCocoaRecreateGLDrawable(GLFWwindow *w) {
+    _GLFWwindow* window = (_GLFWwindow*)w;
+    if (window->context.client == GLFW_NO_API) return false;
+    fprintf(stderr, "[RECOVERY] Attempting to recreate NSGL context\n");
+    @try {
+        // Save current state
+        NSOpenGLPixelFormat *pixelFormat = window->context.nsgl.pixelFormat;
+        NSOpenGLContext *oldContext = window->context.nsgl.object;
+
+        // Create a new context sharing resources with the old one
+        NSOpenGLContext *newContext = [[NSOpenGLContext alloc]
+            initWithFormat:pixelFormat
+              shareContext:oldContext];
+        if (newContext == nil) {
+            fprintf(stderr, "[RECOVERY] Failed to create new NSOpenGLContext\n");
+            return false;
+        }
+
+        // Copy settings from old context
+        GLint opacity = 0;
+        [oldContext getValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
+        [newContext setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
+        GLint interval = 0;
+        [newContext setValues:&interval forParameter:NSOpenGLContextParameterSwapInterval];
+
+        // Detach old context
+        [NSOpenGLContext clearCurrentContext];
+        [oldContext clearDrawable];
+
+        // Attach new context to the view
+        [window->ns.view setWantsBestResolutionOpenGLSurface:window->ns.retina];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        [newContext setView:window->ns.view];
+#pragma clang diagnostic pop
+        [newContext makeCurrentContext];
+        [newContext update];
+
+        // Replace context
+        window->context.nsgl.object = newContext;
+        [oldContext release];
+
+        fprintf(stderr, "[RECOVERY] New NSGL context created and attached\n");
+    } @catch (NSException *e) {
+        fprintf(stderr, "[RECOVERY] Exception during context recreation: %s (%s)\n",
+                [[e name] UTF8String], [[e reason] UTF8String]);
+        return false;
+    }
+    return true;
 }
 
 GLFWAPI GLFWcocoarenderframefun glfwCocoaSetWindowResizeCallback(GLFWwindow *w, GLFWcocoarenderframefun cb) {

@@ -11,6 +11,7 @@
 #include "control-codes.h"
 #include <structmember.h>
 #include "glfw-wrapper.h"
+#include "gl-wrapper.h"
 #ifdef __APPLE__
 #include "cocoa_window.h"
 #else
@@ -327,6 +328,7 @@ window_close_callback(GLFWwindow* window) {
 
 static void
 window_occlusion_callback(GLFWwindow *window, bool occluded) {
+    fprintf(stderr, "[CB] window_occlusion_callback enter occluded=%d\n", occluded);
     if (!set_callback_window(window)) return;
     debug("OSWindow %llu occlusion state changed, occluded: %d\n", global_state.callback_os_window->id, occluded);
     if (!occluded) global_state.check_for_active_animated_images = true;
@@ -336,6 +338,7 @@ window_occlusion_callback(GLFWwindow *window, bool occluded) {
 
 static void
 window_iconify_callback(GLFWwindow *window, int iconified) {
+    fprintf(stderr, "[CB] window_iconify_callback enter iconified=%d\n", iconified);
     if (!set_callback_window(window)) return;
     if (!iconified) global_state.check_for_active_animated_images = true;
     request_tick_callback();
@@ -345,7 +348,21 @@ window_iconify_callback(GLFWwindow *window, int iconified) {
 #ifdef __APPLE__
 static void
 cocoa_out_of_sequence_render(OSWindow *window) {
+    fprintf(stderr, "[CB] cocoa_out_of_sequence_render enter\n");
     make_os_window_context_current(window);
+    // On macOS Tahoe, the default framebuffer can become undefined during
+    // screen change events. Try to recover by recreating the drawable. See #8983
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        fprintf(stderr, "[CB] cocoa_out_of_sequence_render: framebuffer not complete, attempting recovery\n");
+        glfwCocoaRecreateGLDrawable(window->handle);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            fprintf(stderr, "[CB] cocoa_out_of_sequence_render: recovery failed, skipping render\n");
+            window->needs_render = true;
+            request_tick_callback();
+            return;
+        }
+        fprintf(stderr, "[CB] cocoa_out_of_sequence_render: recovery succeeded!\n");
+    }
     window->needs_render = true;
     bool rendered = false;
     if (window->fonts_data->sprite_map) rendered = render_os_window(window, monotonic(), true);
@@ -354,14 +371,17 @@ cocoa_out_of_sequence_render(OSWindow *window) {
         swap_window_buffers(window);
     }
     window->needs_render = true;
+    fprintf(stderr, "[CB] cocoa_out_of_sequence_render exit\n");
 }
 
 static void
 cocoa_os_window_resized(GLFWwindow *w) {
+    fprintf(stderr, "[CB] cocoa_os_window_resized enter\n");
     if (!set_callback_window(w)) return;
     if (global_state.callback_os_window->ignore_resize_events) return;
     cocoa_out_of_sequence_render(global_state.callback_os_window);
     global_state.callback_os_window = NULL;
+    fprintf(stderr, "[CB] cocoa_os_window_resized exit\n");
 }
 #endif
 
@@ -385,6 +405,7 @@ change_live_resize_state(OSWindow *w, bool in_progress) {
 
 static void
 live_resize_callback(GLFWwindow *w, bool started) {
+    fprintf(stderr, "[CB] live_resize_callback enter started=%d\n", started);
     if (!set_callback_window(w)) return;
     if (global_state.callback_os_window->ignore_resize_events) return;
     global_state.callback_os_window->live_resize.from_os_notification = true;
@@ -399,6 +420,7 @@ live_resize_callback(GLFWwindow *w, bool started) {
 
 static void
 framebuffer_size_callback(GLFWwindow *w, int width, int height) {
+    fprintf(stderr, "[CB] framebuffer_size_callback enter %dx%d\n", width, height);
     if (!set_callback_window(w)) return;
     if (global_state.callback_os_window->ignore_resize_events) return;
     int min_width, min_height; min_size_for_os_window(global_state.callback_os_window, &min_width, &min_height);
@@ -418,6 +440,7 @@ framebuffer_size_callback(GLFWwindow *w, int width, int height) {
 
 static void
 dpi_change_callback(GLFWwindow *w, float x_scale UNUSED, float y_scale UNUSED) {
+    fprintf(stderr, "[CB] dpi_change_callback enter\n");
     if (!set_callback_window(w)) return;
     if (global_state.callback_os_window->ignore_resize_events) return;
     // Ensure update_os_window_viewport() is called in the near future, it will
@@ -432,6 +455,7 @@ dpi_change_callback(GLFWwindow *w, float x_scale UNUSED, float y_scale UNUSED) {
 
 static void
 refresh_callback(GLFWwindow *w) {
+    fprintf(stderr, "[CB] refresh_callback enter\n");
     if (!set_callback_window(w)) return;
     if (!global_state.callback_os_window->redraw_count) global_state.callback_os_window->redraw_count++;
     global_state.callback_os_window = NULL;
@@ -609,6 +633,7 @@ update_os_window_visibility_based_on_focus(id_type timer_id UNUSED, void*d) {
 
 static void
 window_focus_callback(GLFWwindow *w, int focused) {
+    fprintf(stderr, "[CB] window_focus_callback enter focused=%d\n", focused);
     if (!set_callback_window(w)) return;
 #define osw global_state.callback_os_window
     debug_input("\x1b[35mon_focus_change\x1b[m: window id: 0x%llu focused: %d\n", osw->id, focused);

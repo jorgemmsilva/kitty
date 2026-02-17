@@ -26,7 +26,15 @@ check_for_gl_error(void UNUSED *ret, const char *name, GLADapiproc UNUSED funcpt
         case GL_INVALID_OPERATION:
             f("This operation is invalid (GL_INVALID_OPERATION)");
         case GL_INVALID_FRAMEBUFFER_OPERATION:
+#ifdef __APPLE__
+            // On macOS Tahoe, the default framebuffer can become temporarily
+            // undefined during screen change events. Log and continue instead
+            // of crashing, as the framebuffer may recover. See #8983
+            log_error("OpenGL: GL_INVALID_FRAMEBUFFER_OPERATION (calling function: %s) - ignoring on macOS", name);
+            break;
+#else
             f("The framebuffer object is not complete (GL_INVALID_FRAMEBUFFER_OPERATION)");
+#endif
         case GL_OUT_OF_MEMORY:
             f("There is not enough memory left to execute the command. (GL_OUT_OF_MEMORY)");
         case GL_STACK_UNDERFLOW:

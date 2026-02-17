@@ -7,6 +7,7 @@
 
 #include "loop-utils.h"
 #include "safe-wrappers.h"
+#include "gl-wrapper.h"
 #include "state.h"
 #include "threading.h"
 #include "screen.h"
@@ -858,11 +859,13 @@ bool
 render_os_window(OSWindow *w, monotonic_t now, bool scan_for_animated_images) {
     if (!w->num_tabs) return false;
     if (!should_os_window_be_rendered(w)) {
+        fprintf(stderr, "[RENDER] render_os_window: not renderable (iconified/occluded/invisible)\n");
         update_os_window_title(w);
         if (w->is_focused) change_menubar_title(w->window_title);
         return false;
     }
     if (!w->keep_rendering_till_swap && USE_RENDER_FRAMES && w->render_state != RENDER_FRAME_READY) {
+        fprintf(stderr, "[RENDER] render_os_window: waiting for render frame, render_state=%d\n", w->render_state);
         if (w->render_state == RENDER_FRAME_NOT_REQUESTED || no_render_frame_received_recently(w, now, ms_to_monotonic_t(250ll))) request_frame_render(w);
         // dont respect render frames soon after a resize on Wayland as they cause flicker because
         // we want to fill the newly resized buffer ASAP, not at compositors convenience
@@ -872,6 +875,21 @@ render_os_window(OSWindow *w, monotonic_t now, bool scan_for_animated_images) {
     }
     w->render_calls++;
     make_os_window_context_current(w);
+#ifdef __APPLE__
+    // On macOS Tahoe, the default framebuffer can become undefined during
+    // screen change events. Try to recover by recreating the drawable. See #8983
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        fprintf(stderr, "[RENDER] framebuffer not complete, attempting recovery\n");
+        glfwCocoaRecreateGLDrawable(w->handle);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            fprintf(stderr, "[RENDER] recovery failed, skipping render\n");
+            w->needs_render = true;
+            request_tick_callback();
+            return false;
+        }
+        fprintf(stderr, "[RENDER] recovery succeeded!\n");
+    }
+#endif
     bool needs_render = w->redraw_count > 0 || w->live_resize.in_progress;
     if (w->viewport_size_dirty) {
         set_gpu_viewport(w->viewport_width, w->viewport_height);
@@ -907,7 +925,7 @@ render(monotonic_t now, bool input_read) {
         OSWindow *w = global_state.os_windows + i;
 #ifdef __APPLE__
         // rendering is done in cocoa_os_window_resized()
-        if (w->live_resize.in_progress) continue;
+        if (w->live_resize.in_progress) { fprintf(stderr, "[RENDER] skipping, live_resize in progress\n"); continue; }
 #endif
         if (!render_os_window(w, now, scan_for_animated_images)) {
             // since we didn't scan the window for animations, force a rescan on next wakeup/render frame

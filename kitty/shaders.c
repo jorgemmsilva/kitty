@@ -90,7 +90,18 @@ color_vec4(GLint location, color_type color, GLfloat alpha) {
 
 
 static void
-clear_current_framebuffer(void) { glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); }
+clear_current_framebuffer(void) {
+    GLint fb_id = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb_id);
+    GLenum fb_status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (fb_status != GL_FRAMEBUFFER_COMPLETE) {
+        fprintf(stderr, "[DEBUG clear_current_framebuffer] Framebuffer NOT complete! fb_id=%d status=0x%x\n", fb_id, fb_status);
+    } else {
+        fprintf(stderr, "[DEBUG clear_current_framebuffer] Framebuffer OK fb_id=%d\n", fb_id);
+    }
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
 
 SPRITE_MAP_HANDLE
 alloc_sprite_map(void) {
@@ -1146,6 +1157,17 @@ blank_canvas(float background_opacity, color_type color_in_srgb, bool for_final_
 #define C(shift) srgb_color((color_in_srgb >> shift) & 0xFF) * background_opacity
         glClearColor(C(16), C(8), C(0), background_opacity);
 #undef C
+    }
+    GLint fb_id = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb_id);
+    GLenum fb_status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (fb_status != GL_FRAMEBUFFER_COMPLETE) {
+        GLint draw_buf = 0;
+        glGetIntegerv(GL_DRAW_BUFFER, &draw_buf);
+        fprintf(stderr, "[DEBUG blank_canvas] Framebuffer NOT complete! fb_id=%d status=0x%x for_final_output=%d bg_opacity=%.2f draw_buf=0x%x\n",
+                fb_id, fb_status, for_final_output, background_opacity, draw_buf);
+    } else {
+        fprintf(stderr, "[DEBUG blank_canvas] Framebuffer OK fb_id=%d for_final_output=%d\n", fb_id, for_final_output);
     }
     glClear(GL_COLOR_BUFFER_BIT);
 }
