@@ -7,6 +7,7 @@
 
 #include "loop-utils.h"
 #include "safe-wrappers.h"
+#include "gl-wrapper.h"
 #include "state.h"
 #include "threading.h"
 #include "screen.h"
@@ -872,6 +873,18 @@ render_os_window(OSWindow *w, monotonic_t now, bool scan_for_animated_images) {
     }
     w->render_calls++;
     make_os_window_context_current(w);
+#ifdef __APPLE__
+    // On macOS Tahoe, the default framebuffer can become undefined during
+    // screen change events. Try to recover by recreating the drawable. See #8983
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glfwCocoaRecreateGLDrawable(w->handle);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            w->needs_render = true;
+            request_tick_callback();
+            return false;
+        }
+    }
+#endif
     bool needs_render = w->redraw_count > 0 || w->live_resize.in_progress;
     if (w->viewport_size_dirty) {
         set_gpu_viewport(w->viewport_width, w->viewport_height);
